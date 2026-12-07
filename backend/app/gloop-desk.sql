@@ -1,4 +1,4 @@
-CREATE DATABASE IF NOT EXISTS support_ticketing_db
+CREATE DATABASE IF NOT EXISTS gloopdesk
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
