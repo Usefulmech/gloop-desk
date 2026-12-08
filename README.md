@@ -7,7 +7,8 @@ GloopDesk is a customer support ticketing system for submitting requests, follow
 ```text
 backend/
   app/
-    api/routes/    API route modules
+    auth.py        Registration/login routes and bcrypt helpers (to implement)
+    ticket.py      Ticket API routes (to implement)
     db/            Database connection and session setup
     models/        SQLAlchemy models
     schemas/       Pydantic request/response schemas
@@ -37,6 +38,8 @@ uvicorn app.main:app --reload --app-dir backend
 ```
 
 The starter API health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`. Use the docs page to try API requests while learning the endpoints.
+
+Backend feature routes belong directly in `backend/app/auth.py` and `backend/app/ticket.py`. `main.py` registers their routers. The existing `api/routes/` package is unused starter scaffolding; do not add feature routes there. See [the collaboration guide](collaboration.md) for the API contract and file responsibilities.
 
 ### Frontend
 

@@ -419,12 +419,24 @@ function unwrapList(data, keys) {
   throw new Error("FastAPI returned an unexpected response while loading tickets.");
 }
 
+function currentUserId() {
+  const id = state.user?.id;
+  if (id === undefined || id === null || String(id).trim() === "") {
+    throw new Error("Your account ID is missing. Please sign in again.");
+  }
+  return id;
+}
+
+function currentUserIdQuery() {
+  return `user_id=${encodeURIComponent(String(currentUserId()))}`;
+}
+
 async function loadTickets() {
   state.loading = true;
   state.notice = "";
   render();
   try {
-    const data = await apiRequest("/tickets");
+    const data = await apiRequest(`/tickets?${currentUserIdQuery()}`);
     state.tickets = unwrapList(data, ["tickets", "items", "results"]);
   } catch (error) {
     state.notice = error.message;
@@ -442,7 +454,7 @@ async function openTicket(id) {
   state.notice = "";
   render();
   try {
-    const data = await apiRequest(`/tickets/${encodeURIComponent(id)}`);
+    const data = await apiRequest(`/tickets/${encodeURIComponent(id)}?${currentUserIdQuery()}`);
     state.ticket = unwrapObject(data, ["ticket", "data"]);
   } catch (error) {
     state.notice = error.message;
@@ -455,7 +467,7 @@ async function openTicket(id) {
 }
 
 async function refreshTicket(id) {
-  const data = await apiRequest(`/tickets/${encodeURIComponent(id)}`);
+  const data = await apiRequest(`/tickets/${encodeURIComponent(id)}?${currentUserIdQuery()}`);
   state.ticket = unwrapObject(data, ["ticket", "data"]);
   const index = state.tickets.findIndex((ticket) => String(ticketId(ticket)) === String(id));
   if (index >= 0) state.tickets[index] = state.ticket;
@@ -466,7 +478,11 @@ async function handleAuth(form) {
   const endpoint = state.authMode === "login" ? "/auth/login" : "/auth/register";
   const data = await apiRequest(endpoint, { method: "POST", body: values });
   const user = unwrapObject(data, ["user", "data"]);
+  if (!user || typeof user !== "object" || user.id === undefined || user.id === null || String(user.id).trim() === "") {
+    throw new Error("FastAPI auth response must include the user's id.");
+  }
   state.user = {
+    id: user.id,
     name: user.name ?? user.full_name ?? values.name ?? values.email,
     email: user.email ?? values.email
   };
@@ -478,7 +494,10 @@ async function handleAuth(form) {
 
 async function handleCreateTicket(form) {
   const values = Object.fromEntries(new FormData(form).entries());
-  const data = await apiRequest("/tickets", { method: "POST", body: values });
+  const data = await apiRequest("/tickets", {
+    method: "POST",
+    body: { ...values, user_id: currentUserId() }
+  });
   const ticket = unwrapObject(data, ["ticket", "data"]);
   state.notice = "Your support ticket was created.";
   state.noticeType = "success";
@@ -496,7 +515,10 @@ async function handleCreateTicket(form) {
 async function handleMessage(form) {
   const values = Object.fromEntries(new FormData(form).entries());
   const id = ticketId(state.ticket);
-  await apiRequest(`/tickets/${encodeURIComponent(id)}/messages`, { method: "POST", body: values });
+  await apiRequest(`/tickets/${encodeURIComponent(id)}/messages`, {
+    method: "POST",
+    body: { ...values, user_id: currentUserId() }
+  });
   await refreshTicket(id);
   state.notice = "Your message has been sent.";
   state.noticeType = "success";
@@ -506,7 +528,10 @@ async function handleMessage(form) {
 async function handleStatus(form) {
   const values = Object.fromEntries(new FormData(form).entries());
   const id = ticketId(state.ticket);
-  const data = await apiRequest(`/tickets/${encodeURIComponent(id)}`, { method: "PATCH", body: values });
+  const data = await apiRequest(`/tickets/${encodeURIComponent(id)}?${currentUserIdQuery()}`, {
+    method: "PATCH",
+    body: values
+  });
   const updatedTicket = unwrapObject(data, ["ticket", "data"]);
   if (updatedTicket && typeof updatedTicket === "object" && !Array.isArray(updatedTicket) &&
       (ticketId(updatedTicket) !== "" || updatedTicket.subject)) {
