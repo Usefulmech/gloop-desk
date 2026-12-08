@@ -20,7 +20,7 @@ from app.schemas.schemas import (
     UserRegister,
     UserResponse,
 )
-# from security import hash_password, verify_password
+from app.security.auth import hash_password, verify_password
 
 Base.metadata.create_all(bind=engine)
 
