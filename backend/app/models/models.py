@@ -81,6 +81,10 @@ class Ticket(Base):
         order_by="TicketMessage.created_at",
     )
 
+    @property
+    def category_name(self) -> str:
+        return self.category.name
+
 
 class TicketMessage(Base):
     __tablename__ = "ticket_messages"
@@ -101,3 +105,7 @@ class TicketMessage(Base):
 
     ticket = relationship("Ticket", back_populates="messages")
     sender = relationship("User", back_populates="messages")
+
+    @property
+    def author_name(self) -> str:
+        return self.sender.full_name

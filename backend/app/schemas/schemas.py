@@ -1,39 +1,53 @@
 from datetime import datetime
 from typing import List, Literal, Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    model_validator,
+)
 
 TicketStatus = Literal["Open", "In Progress", "Resolved"]
 
+
 class UserRegister(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=100, examples=["Amina Yusuf"])
-    email: EmailStr = Field(..., examples=["amina.yusuf@example.com"])
-    password: str = Field(..., min_length=6, max_length=128, examples=["StrongPass123"])
+    full_name: str = Field(
+        ...,
+        min_length=2,
+        max_length=100,
+        validation_alias=AliasChoices("name", "full_name"),
+    )
+    email: EmailStr
+    password: str = Field(..., min_length=6, max_length=128)
 
 
 class UserLogin(BaseModel):
-    email: EmailStr = Field(..., examples=["amina.yusuf@example.com"])
-    password: str = Field(..., min_length=1, examples=["StrongPass123"])
+    email: EmailStr
+    password: str = Field(..., min_length=1)
 
 
 class UserResponse(BaseModel):
     id: int
-    full_name: str
+    name: str = Field(validation_alias="full_name")
     email: EmailStr
-    created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
 
-class LoginResponse(BaseModel):
-    message: str
+class AuthResponse(BaseModel):
     user: UserResponse
 
 
+class LoginResponse(AuthResponse):
+    message: Optional[str] = None
+
+
 class CategoryCreate(BaseModel):
-    name: str = Field(..., min_length=2, max_length=100, examples=["Technical Support"])
-    description: Optional[str] = Field(
-        None, max_length=255, examples=["Bug reports, errors, and system troubleshooting"]
-    )
+    name: str = Field(..., min_length=2, max_length=100)
+    description: Optional[str] = Field(None, max_length=255)
 
 
 class CategoryResponse(BaseModel):
@@ -44,10 +58,13 @@ class CategoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-
 class TicketMessageCreate(BaseModel):
-    sender_id: int = Field(..., gt=0)
-    message: str = Field(..., min_length=1, examples=["I checked the logs and attached the error details."])
+    sender_id: int = Field(
+        ...,
+        gt=0,
+        validation_alias=AliasChoices("user_id", "sender_id"),
+    )
+    message: str = Field(..., min_length=1)
 
 
 class TicketMessageResponse(BaseModel):
@@ -55,43 +72,48 @@ class TicketMessageResponse(BaseModel):
     ticket_id: int
     sender_id: int
     message: str
+    author_name: str
     created_at: datetime
-    sender: Optional[UserResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
 
 
-
-
 class TicketCreate(BaseModel):
     user_id: int = Field(..., gt=0)
-    category_id: int = Field(..., gt=0)
-    subject: str = Field(..., min_length=3, max_length=200, examples=["Cannot download receipt"])
-    description: str = Field(
-        ...,
-        min_length=5,
-        examples=["Clicking the download button on the receipt page returns an error."],
-    )
+    category: Optional[str] = Field(None, min_length=2, max_length=100)
+    category_id: Optional[int] = Field(None, gt=0)
+    subject: str = Field(..., min_length=3, max_length=200)
+    description: str = Field(..., min_length=5)
+
+    @model_validator(mode="after")
+    def require_category(self) -> "TicketCreate":
+        if self.category_id is None and not (self.category and self.category.strip()):
+            raise ValueError("A category name or category_id is required")
+        return self
 
 
 class TicketStatusUpdate(BaseModel):
-    status: TicketStatus = Field(..., examples=["In Progress"])
+    status: TicketStatus
 
 
 class TicketResponse(BaseModel):
     id: int
     user_id: int
     category_id: int
+    category: str = Field(validation_alias="category_name")
     subject: str
     description: str
     status: TicketStatus
     created_at: datetime
     updated_at: datetime
-    creator: Optional[UserResponse] = None
-    category: Optional[CategoryResponse] = None
+    messages: List[TicketMessageResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
 
-class TicketDetailResponse(TicketResponse):
-    messages: List[TicketMessageResponse] = []
+class TicketEnvelope(BaseModel):
+    ticket: TicketResponse
+
+
+class TicketListResponse(BaseModel):
+    tickets: List[TicketResponse]

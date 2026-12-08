@@ -7,12 +7,15 @@ GloopDesk is a customer support ticketing system for submitting requests, follow
 ```text
 backend/
   app/
-    auth.py        Registration/login routes and bcrypt helpers (to implement)
-    ticket.py      Ticket API routes (to implement)
-    db/            Database connection and session setup
-    models/        SQLAlchemy models
-    schemas/       Pydantic request/response schemas
-    main.py        FastAPI application and health check
+    db/
+      database.py  Database engine, session, and Base
+    models/
+      models.py    SQLAlchemy models
+    schemas/
+      schemas.py   Pydantic request/response schemas
+    security/
+      auth.py      Bcrypt password helpers
+    main.py        FastAPI application and API routes
   requirements.txt
   .env.example
 docs/
@@ -31,15 +34,17 @@ frontend/
 From the project root in PowerShell:
 
 ```powershell
+if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
+# Edit backend\.env with your local database credentials.
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 py -m pip install -r backend\requirements.txt
 uvicorn app.main:app --reload --app-dir backend
 ```
 
-The starter API health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`. Use the docs page to try API requests while learning the endpoints.
+The API health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`. Use the docs page to try API requests.
 
-Backend feature routes belong directly in `backend/app/auth.py` and `backend/app/ticket.py`. `main.py` registers their routers. The existing `api/routes/` package is unused starter scaffolding; do not add feature routes there. See [the collaboration guide](collaboration.md) for the API contract and file responsibilities.
+API routes are currently defined in `backend/app/main.py`; bcrypt helpers are in `backend/app/security/auth.py`. The existing `api/routes/` package is unused starter scaffolding. See [the collaboration guide](collaboration.md) for the API contract and file responsibilities.
 
 ### Frontend
 
@@ -49,7 +54,7 @@ In another terminal, from the project root:
 py -m http.server 5500 --directory frontend
 ```
 
-Open `http://localhost:5500`. The frontend expects the API at `http://localhost:8000`. Its ticket and account screens are connected to the expected API paths, but those endpoints still need to be implemented by the team. Browser requests between these two local addresses may need CORS configuration; it is intentionally not included in this beginner scaffold.
+Open `http://localhost:5500`. The frontend expects the API at `http://localhost:8000`; the backend includes CORS configuration for local browser requests.
 
 ## Team workflow
 

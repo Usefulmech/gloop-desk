@@ -1,24 +1,24 @@
 from typing import List, Optional
+
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.db.database import Base, engine, get_db
 from app.models.models import Ticket, TicketCategory, TicketMessage, User
 from app.schemas.schemas import (
+    AuthResponse,
     CategoryCreate,
     CategoryResponse,
-    LoginResponse,
     TicketCreate,
-    TicketDetailResponse,
+    TicketEnvelope,
+    TicketListResponse,
     TicketMessageCreate,
-    TicketMessageResponse,
     TicketResponse,
     TicketStatus,
     TicketStatusUpdate,
     UserLogin,
     UserRegister,
-    UserResponse,
 )
 from app.security.auth import hash_password, verify_password
 
@@ -35,17 +35,57 @@ app.add_middleware(
 )
 
 
-# ==========================================
-# Users: Registration & Login
-# ==========================================
+def ticket_query(db: Session):
+    return db.query(Ticket).options(
+        joinedload(Ticket.creator),
+        joinedload(Ticket.category),
+        selectinload(Ticket.messages).joinedload(TicketMessage.sender),
+    )
 
-@app.post("/users/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+
+def get_owned_ticket(db: Session, ticket_id: int, user_id: int) -> Ticket:
+    ticket = (
+        ticket_query(db)
+        .filter(Ticket.id == ticket_id, Ticket.user_id == user_id)
+        .first()
+    )
+    if not ticket:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ticket not found",
+        )
+    return ticket
+
+
+@app.get("/health")
+def health_check() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+# Users: Registration & Login
+@app.post(
+    "/auth/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@app.post(
+    "/users/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
+@app.post(
+    "/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
 def register_user(payload: UserRegister, db: Session = Depends(get_db)):
     normalized_email = payload.email.strip().lower()
     existing_user = db.query(User).filter(User.email == normalized_email).first()
     if existing_user:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_409_CONFLICT,
             detail="Email address is already registered",
         )
 
@@ -57,10 +97,12 @@ def register_user(payload: UserRegister, db: Session = Depends(get_db)):
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-    return new_user
+    return AuthResponse(user=new_user)
 
 
-@app.post("/users/login", response_model=LoginResponse)
+@app.post("/auth/login", response_model=AuthResponse)
+@app.post("/users/login", response_model=AuthResponse, include_in_schema=False)
+@app.post("/login", response_model=AuthResponse, include_in_schema=False)
 def login_user(payload: UserLogin, db: Session = Depends(get_db)):
     normalized_email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == normalized_email).first()
@@ -70,29 +112,31 @@ def login_user(payload: UserLogin, db: Session = Depends(get_db)):
             detail="Invalid email or password",
         )
 
-    return LoginResponse(message="Login successful", user=user)
+    return AuthResponse(user=user)
 
 
-# ==========================================
-# Ticket Categories
-# ==========================================
-
+# Ticket categories
 @app.get("/categories", response_model=List[CategoryResponse])
 def list_categories(db: Session = Depends(get_db)):
     return db.query(TicketCategory).order_by(TicketCategory.name.asc()).all()
 
 
-@app.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
+@app.post(
+    "/categories",
+    response_model=CategoryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def create_category(payload: CategoryCreate, db: Session = Depends(get_db)):
-    existing = db.query(TicketCategory).filter(TicketCategory.name == payload.name.strip()).first()
+    category_name = payload.name.strip()
+    existing = db.query(TicketCategory).filter(TicketCategory.name == category_name).first()
     if existing:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_409_CONFLICT,
             detail="Category already exists",
         )
 
     category = TicketCategory(
-        name=payload.name.strip(),
+        name=category_name,
         description=payload.description.strip() if payload.description else None,
     )
     db.add(category)
@@ -101,91 +145,79 @@ def create_category(payload: CategoryCreate, db: Session = Depends(get_db)):
     return category
 
 
-# ==========================================
-# Tickets: Create, List/Filter/Search, Detail, Status, Delete
-# ==========================================
-
-@app.post("/tickets", response_model=TicketResponse, status_code=status.HTTP_201_CREATED)
+# Tickets
+@app.post("/tickets", response_model=TicketEnvelope, status_code=status.HTTP_201_CREATED)
 def create_ticket(payload: TicketCreate, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == payload.user_id).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-    category = db.query(TicketCategory).filter(TicketCategory.id == payload.category_id).first()
+    category_query = db.query(TicketCategory)
+    if payload.category_id is not None:
+        category = category_query.filter(TicketCategory.id == payload.category_id).first()
+    else:
+        category = category_query.filter(TicketCategory.name == payload.category.strip()).first()
     if not category:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
     ticket = Ticket(
-        user_id=payload.user_id,
-        category_id=payload.category_id,
+        user_id=user.id,
+        category_id=category.id,
         subject=payload.subject.strip(),
         description=payload.description.strip(),
         status="Open",
     )
     db.add(ticket)
     db.commit()
-    db.refresh(ticket)
-    return ticket
+    ticket = ticket_query(db).filter(Ticket.id == ticket.id).first()
+    return TicketEnvelope(ticket=ticket)
 
 
-@app.get("/tickets", response_model=List[TicketResponse])
+@app.get("/tickets", response_model=TicketListResponse)
 def list_tickets(
+    user_id: int = Query(gt=0),
     status_filter: Optional[TicketStatus] = Query(default=None, alias="status"),
     search: Optional[str] = Query(default=None),
-    user_id: Optional[int] = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Ticket).options(
-        joinedload(Ticket.creator),
-        joinedload(Ticket.category),
-    )
-
+    query = ticket_query(db).filter(Ticket.user_id == user_id)
     if status_filter:
         query = query.filter(Ticket.status == status_filter)
-
-    if user_id:
-        query = query.filter(Ticket.user_id == user_id)
-
     if search and search.strip():
         pattern = f"%{search.strip()}%"
         query = query.filter(
             (Ticket.subject.ilike(pattern)) | (Ticket.description.ilike(pattern))
         )
 
-    return query.order_by(Ticket.created_at.desc()).all()
+    tickets = query.order_by(Ticket.created_at.desc()).all()
+    return TicketListResponse(tickets=tickets)
 
 
-@app.get("/tickets/{ticket_id}", response_model=TicketDetailResponse)
-def get_ticket_detail(ticket_id: int, db: Session = Depends(get_db)):
-    ticket = (
-        db.query(Ticket)
-        .options(
-            joinedload(Ticket.creator),
-            joinedload(Ticket.category),
-            joinedload(Ticket.messages).joinedload(TicketMessage.sender),
-        )
-        .filter(Ticket.id == ticket_id)
-        .first()
-    )
-    if not ticket:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
-    return ticket
+@app.get("/tickets/{ticket_id}", response_model=TicketEnvelope)
+def get_ticket_detail(
+    ticket_id: int,
+    user_id: int = Query(gt=0),
+    db: Session = Depends(get_db),
+):
+    return TicketEnvelope(ticket=get_owned_ticket(db, ticket_id, user_id))
 
 
-@app.patch("/tickets/{ticket_id}/status", response_model=TicketResponse)
+@app.patch("/tickets/{ticket_id}", response_model=TicketEnvelope)
+@app.patch(
+    "/tickets/{ticket_id}/status",
+    response_model=TicketEnvelope,
+    include_in_schema=False,
+)
 def update_ticket_status(
     ticket_id: int,
     payload: TicketStatusUpdate,
+    user_id: int = Query(gt=0),
     db: Session = Depends(get_db),
 ):
-    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
-    if not ticket:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
-
+    ticket = get_owned_ticket(db, ticket_id, user_id)
     ticket.status = payload.status
     db.commit()
-    db.refresh(ticket)
-    return ticket
+    return TicketEnvelope(ticket=get_owned_ticket(db, ticket_id, user_id))
 
 
 @app.delete("/tickets/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -199,13 +231,9 @@ def delete_ticket(ticket_id: int, db: Session = Depends(get_db)):
     return None
 
 
-# ==========================================
-# Ticket Messages: Add Follow-Up Comment
-# ==========================================
-
 @app.post(
     "/tickets/{ticket_id}/messages",
-    response_model=TicketMessageResponse,
+    response_model=TicketEnvelope,
     status_code=status.HTTP_201_CREATED,
 )
 def add_ticket_message(
@@ -213,20 +241,20 @@ def add_ticket_message(
     payload: TicketMessageCreate,
     db: Session = Depends(get_db),
 ):
-    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
-    if not ticket:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
-
+    ticket = get_owned_ticket(db, ticket_id, payload.sender_id)
     sender = db.query(User).filter(User.id == payload.sender_id).first()
     if not sender:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sender user not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
 
-    new_message = TicketMessage(
-        ticket_id=ticket_id,
-        sender_id=payload.sender_id,
-        message=payload.message.strip(),
+    db.add(
+        TicketMessage(
+            ticket_id=ticket.id,
+            sender_id=sender.id,
+            message=payload.message.strip(),
+        )
     )
-    db.add(new_message)
     db.commit()
-    db.refresh(new_message)
-    return new_message
+    return TicketEnvelope(ticket=get_owned_ticket(db, ticket_id, sender.id))

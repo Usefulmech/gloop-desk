@@ -242,18 +242,16 @@ This is the agreed classroom-project contract and does not add JWTs or protected
 
 ## 6. Auth routes and bcrypt
 
-Put registration and login endpoint functions in `backend/app/auth.py`. For this project, keep the small bcrypt hash and verify helper functions in that same file; a separate `core/security.py` module is not needed.
+Registration and login routes are currently defined in `backend/app/main.py` at `/auth/register` and `/auth/login`. The bcrypt helpers live in `backend/app/security/auth.py`.
 
 - `hash_password(plain_password)` returns the bcrypt hash to store.
 - `verify_password(plain_password, stored_hash)` returns whether the password matches.
 
-The registration route checks for an existing email, hashes the password, then saves the user. The login route looks up the user by email and verifies the submitted password against the stored hash. The `User` SQLAlchemy model in `backend/app/models/__init__.py` should store a `password_hash` column, never a plain-text password. Auth request and response schemas belong in `backend/app/schemas/__init__.py`; response schemas must not include either the password or its hash.
-
-`auth.py` handles account-related HTTP requests. `main.py` is the application entry point and should register the auth router. Keeping the feature module directly under `app/` avoids an extra folder level. If the auth code becomes larger later, the team can extract the bcrypt helpers into a separate module then.
+The registration route checks for an existing email, hashes the password, then saves the user. The login route looks up the user by email and verifies the submitted password against the stored hash. The `User` SQLAlchemy model in `backend/app/models/models.py` stores a `password_hash` column, never a plain-text password. Auth request and response schemas are in `backend/app/schemas/schemas.py`; response schemas must not include either the password or its hash.
 
 ## 7. Ticket routes
 
-Put all ticket-related endpoint functions in `backend/app/ticket.py`. This includes the endpoints for:
+Ticket endpoint functions are currently defined in `backend/app/main.py`. They include:
 
 - `GET /tickets` — list the current user's tickets.
 - `GET /tickets/{ticket_id}` — get one ticket and its messages.
@@ -261,9 +259,7 @@ Put all ticket-related endpoint functions in `backend/app/ticket.py`. This inclu
 - `PATCH /tickets/{ticket_id}` — update its status.
 - `POST /tickets/{ticket_id}/messages` — add a message.
 
-The file defines a ticket `APIRouter`; `main.py` registers it with the app. Follow the request and response shapes in the API contract above. Keep database table definitions in `backend/app/models/__init__.py`, request/response validation in `backend/app/schemas/__init__.py`, and connection/session setup in `backend/app/db/__init__.py`; `ticket.py` coordinates those pieces to handle each request.
-
-The backend contributor should add one handler for each of the five routes listed above. For example, the list handler reads the `user_id` query parameter, queries only that user's tickets, and returns the agreed ticket fields. The create handler validates the JSON body, checks that the user exists, saves the new ticket, and returns the saved ticket. Test each handler in `/docs` before connecting it to the frontend.
+Follow the request and response shapes in the API contract above. Ticket reads and updates must scope results to the supplied `user_id`. The `user_id` association is a classroom-project convention, not secure authentication.
 
 ## 8. Database files and relationships
 
@@ -274,11 +270,11 @@ For the customer-support project, the brief suggests these tables:
 - `ticket_categories`
 - `ticket_messages`
 
-Put the database code in these exact files:
+The active database implementation is in these files:
 
-- `backend/app/db/__init__.py`: read the database URL from configuration, create the SQLAlchemy engine and session factory, define the SQLAlchemy `Base`, and provide a `get_db` dependency that opens and closes a session for each request.
-- `backend/app/models/__init__.py`: define the four SQLAlchemy table classes: `User`, `Ticket`, `TicketCategory`, and `TicketMessage`. Each table should have a primary key. Use foreign keys for relationships.
-- `backend/app/schemas/__init__.py`: define Pydantic classes for API inputs and outputs, such as user registration/login, user response, ticket creation/response, status update, and message creation/response. These are validation/JSON shapes, not database tables.
+- `backend/app/db/database.py`: read `DATABASE_URL` from `backend/.env`, create the SQLAlchemy engine and session factory, define the SQLAlchemy `Base`, and provide a `get_db` dependency that opens and closes a session for each request. `backend/app/db/__init__.py` re-exports these values.
+- `backend/app/models/models.py`: define the four SQLAlchemy table classes: `User`, `Ticket`, `TicketCategory`, and `TicketMessage`. Each table has a primary key and uses foreign keys for relationships. `backend/app/models/__init__.py` re-exports these classes.
+- `backend/app/schemas/schemas.py`: define Pydantic classes for API inputs and outputs, such as user registration/login, user response, ticket creation/response, status update, and message creation/response. These are validation/JSON shapes, not database tables. `backend/app/schemas/__init__.py` re-exports these classes.
 
 Use these relationships:
 
@@ -289,7 +285,7 @@ Use these relationships:
 
 The registration route hashes the password before saving it in the user's `password_hash` column. Never store plain-text passwords. The ticket API uses `user_id` as described in the contract; this association is for the course demonstration and is not secure authentication.
 
-The backend contributor should set up the MySQL database named in `backend/.env.example`, implement the engine and session in `backend/app/db/__init__.py`, define models and schemas in the named files, then test that creating a ticket persists it and that a later API request can retrieve it.
+Set up the MySQL database named in `backend/.env.example` and copy that file to `backend/.env` with local credentials. The application requires `DATABASE_URL` to be configured; it does not silently select a different database. SQLite can be selected explicitly for local tests. Verify that creating a ticket persists it and that a later API request can retrieve it.
 
 ## 9. Running and testing locally
 
