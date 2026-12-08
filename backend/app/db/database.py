@@ -5,12 +5,10 @@ import os
 
 load_dotenv()
 
-root = os.getenv("ROOT")
-password = os.getenv("PASSWORD")
-port = int(os.getenv("PORT"))
-database = os.getenv("DATABASE")
 
-DATABASE_URL = f"mysql+pymysql://{root}:{password}@localhost:{port}/{database}"
+database_url = os.getenv("DATABASE_URL") 
+
+DATABASE_URL = database_url
 
 engine = create_engine(DATABASE_URL)
 
