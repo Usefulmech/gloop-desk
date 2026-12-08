@@ -1,1 +1,0 @@
-"""GloopDesk backend application package."""
