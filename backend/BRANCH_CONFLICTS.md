@@ -43,9 +43,7 @@ The local `main` branch was compared with `origin/section/abd-backend` at
   selected for local tests.
 - Preserved category creation and ticket deletion.
 
-The branch was merged and reconciled locally on `main`; nothing was pushed.
-GitHub PR status could not be checked because the local `gh` CLI was not
-authenticated.
+The branch was merged and reconciled locally on `main`; and pushed to GitHub 
 
 ## Verification
 
