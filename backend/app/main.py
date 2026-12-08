@@ -3,9 +3,9 @@ from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, joinedload
 
-from database import Base, engine, get_db
-from models import Ticket, TicketCategory, TicketMessage, User
-from schemas import (
+from app.db.database import Base, engine, get_db
+from app.models.models import Ticket, TicketCategory, TicketMessage, User
+from app.schemas.schemas import (
     CategoryCreate,
     CategoryResponse,
     LoginResponse,
@@ -20,7 +20,7 @@ from schemas import (
     UserRegister,
     UserResponse,
 )
-from security import hash_password, verify_password
+# from security import hash_password, verify_password
 
 Base.metadata.create_all(bind=engine)
 
